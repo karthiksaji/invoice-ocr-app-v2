@@ -1,4 +1,4 @@
-# Invoice OCR Scanner
+# OCR App Scanner
 
 A web application that uses OCR and AI to extract and classify information from documents such as invoices, prescriptions, resumes, and more.
 
