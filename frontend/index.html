@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Document Scanner</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="container">
+      <h1>Document Scanner</h1>
+
+      <div class="upload-section">
+        <div class="file-input-wrapper">
+          <input
+            type="file"
+            id="fileInput"
+            class="file-input"
+            accept="image/*"
+            required
+          />
+          <label for="fileInput" class="file-input-label"
+            >Choose Image File</label
+          >
+        </div>
+        <div id="fileName" class="file-name">No file selected</div>
+        <button id="uploadBtn" type="button" disabled>Process Document</button>
+      </div>
+
+      <div id="resultSection" class="result-section" style="display: none">
+        <div class="doc-info">
+          <h2>Document Information</h2>
+          <div class="info-row">
+            <div class="info-item">
+              <span class="info-label">Type:</span>
+              <span id="docType" class="info-value">-</span>
+              <button id="correctDocType" class="small-btn">Correct</button>
+            </div>
+            <div class="info-item">
+              <span class="info-label">Confidence:</span>
+              <span id="confidence" class="info-value">-</span>
+            </div>
+          </div>
+          <div
+            id="docTypeCorrection"
+            class="correction-panel"
+            style="display: none"
+          >
+            <label for="docTypeSelect">Select correct document type:</label>
+            <select id="docTypeSelect">
+              <option value="invoice">Invoice</option>
+              <option value="prescription">Prescription</option>
+              <option value="resume">Resume</option>
+              <option value="form">Form</option>
+              <option value="letter">Letter</option>
+              <option value="biodata">Biodata</option>
+              <option value="application">Application</option>
+              <option value="certificate">Certificate</option>
+              <option value="contract">Contract</option>
+              <option value="receipt">Receipt</option>
+              <option value="other">Other</option>
+            </select>
+            <div class="correction-buttons">
+              <button id="confirmCorrection">Confirm</button>
+              <button id="cancelCorrection">Cancel</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="result-content">
+          <div class="image-container">
+            <h3>Original Document</h3>
+            <div class="image-preview">
+              <img id="originalImage" src="" alt="Original Document" />
+            </div>
+          </div>
+          <div class="data-container">
+            <h3>Extracted Data</h3>
+            <div class="data-table">
+              <div class="table-header">
+                <div class="header-cell">Key</div>
+                <div class="header-cell">Value</div>
+                <div class="header-cell">Actions</div>
+              </div>
+              <div id="keyValuePairs" class="table-body">
+                <!-- Key-value pairs will be inserted here -->
+              </div>
+              <div class="add-new-row">
+                <button id="addNewPair">Add New Field</button>
+              </div>
+            </div>
+            <div class="action-buttons">
+              <button id="saveBtn">Save Data</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="messageArea"></div>
+    </div>
+
+    <script>
+      document.addEventListener("DOMContentLoaded", function () {
+        const fileInput = document.getElementById("fileInput");
+        const fileName = document.getElementById("fileName");
+        const uploadBtn = document.getElementById("uploadBtn");
+        const resultSection = document.getElementById("resultSection");
+        const originalImage = document.getElementById("originalImage");
+        const keyValuePairs = document.getElementById("keyValuePairs");
+        const saveBtn = document.getElementById("saveBtn");
+        const docType = document.getElementById("docType");
+        const confidence = document.getElementById("confidence");
+        const correctDocType = document.getElementById("correctDocType");
+        const docTypeCorrection = document.getElementById("docTypeCorrection");
+        const docTypeSelect = document.getElementById("docTypeSelect");
+        const confirmCorrection = document.getElementById("confirmCorrection");
+        const cancelCorrection = document.getElementById("cancelCorrection");
+        const addNewPair = document.getElementById("addNewPair");
+        const messageArea = document.getElementById("messageArea");
+
+        let extractedData = {
+          document_type: "",
+          text: "",
+          key_values: [],
+        };
+
+        // Update file name when a file is selected
+        fileInput.addEventListener("change", function () {
+          if (this.files && this.files.length > 0) {
+            fileName.textContent = this.files[0].name;
+            uploadBtn.disabled = false;
+          } else {
+            fileName.textContent = "No file selected";
+            uploadBtn.disabled = true;
+          }
+        });
+
+        // Handle upload button click
+        uploadBtn.addEventListener("click", async function () {
+          if (!fileInput.files.length) {
+            showMessage("Please select an image file", "error");
+            return;
+          }
+
+          // Reset UI
+          resultSection.style.display = "none";
+          messageArea.innerHTML = "";
+
+          // Disable button during processing
+          uploadBtn.disabled = true;
+          uploadBtn.innerHTML = '<span class="spinner"></span> Processing...';
+
+          const formData = new FormData();
+          formData.append("file", fileInput.files[0]);
+
+          try {
+            const response = await fetch("http://127.0.0.1:8000/upload", {
+              method: "POST",
+              body: formData,
+            });
+
+            if (!response.ok) {
+              const errorData = await response.json();
+              throw new Error(errorData.detail || "Server error");
+            }
+
+            const data = await response.json();
+
+            // Store extracted data
+            extractedData = {
+              document_type: data.document_type,
+              text: data.text,
+              key_values: data.key_values,
+            };
+
+            // Display document type and confidence
+            docType.textContent = data.document_type;
+            confidence.textContent = (data.confidence * 100).toFixed(2) + "%";
+
+            // Display original image
+            originalImage.src = data.original_image;
+
+            // Display key-value pairs
+            displayKeyValuePairs(data.key_values);
+
+            // Show result section
+            resultSection.style.display = "block";
+
+            // Ask for document type confirmation
+            setTimeout(() => {
+              confirmDocumentType(data.document_type, data.confidence);
+            }, 500);
+
+            showMessage("Document processed successfully!", "success");
+          } catch (error) {
+            showMessage(`Error: ${error.message}`, "error");
+            console.error("Error:", error);
+          } finally {
+            // Reset button state
+            uploadBtn.disabled = false;
+            uploadBtn.innerHTML = "Process Document";
+          }
+        });
+
+        // Function to confirm document type
+        function confirmDocumentType(docType, confidence) {
+          const isConfident = confidence > 0.7;
+
+          if (!isConfident) {
+            showMessage(
+              `Low confidence (${(confidence * 100).toFixed(
+                2
+              )}%) in document type. Please verify.`,
+              "warning"
+            );
+            docTypeCorrection.style.display = "block";
+            docTypeSelect.value = docType;
+          } else {
+            // Still ask for confirmation but less intrusive
+            const confirmDiv = document.createElement("div");
+            confirmDiv.className = "confirmation-panel";
+            confirmDiv.innerHTML = `
+                        <p>Is this a <strong>${docType}</strong> document?</p>
+                        <div class="confirmation-buttons">
+                            <button id="confirmDocType">Yes</button>
+                            <button id="denyDocType">No, correct it</button>
+                        </div>
+                    `;
+
+            messageArea.innerHTML = "";
+            messageArea.appendChild(confirmDiv);
+
+            document
+              .getElementById("confirmDocType")
+              .addEventListener("click", function () {
+                messageArea.removeChild(confirmDiv);
+                showMessage("Document type confirmed", "success");
+              });
+
+            document
+              .getElementById("denyDocType")
+              .addEventListener("click", function () {
+                messageArea.removeChild(confirmDiv);
+                docTypeCorrection.style.display = "block";
+                docTypeSelect.value = docType;
+              });
+          }
+        }
+
+        // Handle document type correction
+        correctDocType.addEventListener("click", function () {
+          docTypeCorrection.style.display = "block";
+          docTypeSelect.value = docType.textContent;
+        });
+
+        confirmCorrection.addEventListener("click", function () {
+          docType.textContent = docTypeSelect.value;
+          extractedData.document_type = docTypeSelect.value;
+          docTypeCorrection.style.display = "none";
+          showMessage("Document type updated", "success");
+        });
+
+        cancelCorrection.addEventListener("click", function () {
+          docTypeCorrection.style.display = "none";
+        });
+
+        // Handle adding new key-value pair
+        addNewPair.addEventListener("click", function () {
+          const newPair = {
+            key: "",
+            value: "",
+            confidence: 1.0,
+          };
+          extractedData.key_values.push(newPair);
+          addKeyValueRow(newPair, extractedData.key_values.length - 1);
+        });
+
+        // Handle save button click
+        saveBtn.addEventListener("click", async function () {
+          try {
+            const response = await fetch("http://127.0.0.1:8000/save", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify(extractedData),
+            });
+
+            if (!response.ok) {
+              throw new Error("Failed to save data");
+            }
+
+            const result = await response.json();
+            showMessage(result.message, "success");
+          } catch (error) {
+            showMessage(`Error: ${error.message}`, "error");
+            console.error("Error:", error);
+          }
+        });
+
+        // Function to display key-value pairs
+        function displayKeyValuePairs(keyValues) {
+          keyValuePairs.innerHTML = "";
+          keyValues.forEach((pair, index) => {
+            addKeyValueRow(pair, index);
+          });
+        }
+
+        // Function to add a key-value row
+        function addKeyValueRow(pair, index) {
+          const row = document.createElement("div");
+          row.className = "table-row";
+          row.innerHTML = `
+                    <div class="table-cell">
+                        <input type="text" class="key-input" value="${pair.key}" 
+                               data-index="${index}" placeholder="Enter key">
+                    </div>
+                    <div class="table-cell">
+                        <input type="text" class="value-input" value="${pair.value}" 
+                               data-index="${index}" placeholder="Enter value">
+                    </div>
+                    <div class="table-cell actions">
+                        <button class="delete-btn" data-index="${index}">Delete</button>
+                    </div>
+                `;
+          keyValuePairs.appendChild(row);
+
+          // Add event listeners
+          const keyInput = row.querySelector(".key-input");
+          const valueInput = row.querySelector(".value-input");
+          const deleteBtn = row.querySelector(".delete-btn");
+
+          keyInput.addEventListener("input", function () {
+            extractedData.key_values[index].key = this.value;
+          });
+
+          valueInput.addEventListener("input", function () {
+            extractedData.key_values[index].value = this.value;
+          });
+
+          deleteBtn.addEventListener("click", function () {
+            extractedData.key_values.splice(index, 1);
+            displayKeyValuePairs(extractedData.key_values);
+          });
+        }
+
+        // Helper function to show messages
+        function showMessage(message, type) {
+          const messageDiv = document.createElement("div");
+          if (type === "warning") {
+            messageDiv.className = "warning-message";
+          } else {
+            messageDiv.className =
+              type === "error" ? "error-message" : "success-message";
+          }
+          messageDiv.textContent = message;
+
+          messageArea.innerHTML = "";
+          messageArea.appendChild(messageDiv);
+
+          // Auto-hide messages after 5 seconds
+          setTimeout(function () {
+            messageDiv.style.opacity = "0";
+            messageDiv.style.transition = "opacity 0.5s";
+            setTimeout(function () {
+              if (messageArea.contains(messageDiv)) {
+                messageArea.removeChild(messageDiv);
+              }
+            }, 500);
+          }, 5000);
+        }
+      });
+    </script>
+  </body>
+</html>
